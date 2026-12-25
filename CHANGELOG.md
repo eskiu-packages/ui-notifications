@@ -3,6 +3,14 @@
 All notable changes to this package are documented in this file. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+
+- Web: a notification more than 24.8 days away waits for its time; it showed at once.
+- Android: after a denial `use_notification_permission` says denied; it went back to not asked on the next
+  start.
+
 ## [0.1.8] - 2026-12-24
 
 ### Changed

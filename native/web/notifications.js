@@ -19,14 +19,21 @@ mergeInto(LibraryManager.library, {
     const key = UTF8ToString(id), text = UTF8ToString(title), detail = UTF8ToString(body);
     if (!Module.notificationTimers) Module.notificationTimers = {};
     clearTimeout(Module.notificationTimers[key]);
-    Module.notificationTimers[key] = setTimeout(() => {
+    // A browser's timer holds 2^31 ms (24.8 days): a longer wait goes in steps.
+    const due = Date.now() + seconds * 1000;
+    const wait = () => {
+      const left = due - Date.now();
+      Module.notificationTimers[key] = left > 0x7fffffff ? setTimeout(wait, 0x7fffffff) : setTimeout(show, Math.max(0, left));
+    };
+    const show = () => {
       delete Module.notificationTimers[key];
       if (!('Notification' in window) || Notification.permission !== 'granted') return;
       const shown = new Notification(text, {body: detail, tag: key});
       if (!Module.notificationsShown) Module.notificationsShown = {};
       Module.notificationsShown[key] = shown;
       shown.onclick = () => { window.focus(); shown.close(); Module.uiEmit('notifications', 'opened ' + key); };
-    }, seconds * 1000);
+    };
+    wait();
   },
   notifications_native_cancel__deps: ['$UTF8ToString'],
   notifications_native_cancel: function(id) {

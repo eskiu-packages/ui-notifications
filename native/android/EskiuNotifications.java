@@ -34,10 +34,22 @@ public final class EskiuNotifications {
             context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED);
     }
 
+    // Not asked yet. Android does not tell that from a denial, so the package remembers that it
+    // asked; notifications turned off in the system's settings are denied too.
+    private static boolean canAsk(Context context) {
+        return Build.VERSION.SDK_INT >= 33 &&
+            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED &&
+            !asked(context).getBoolean("asked", false);
+    }
+
+    private static android.content.SharedPreferences asked(Context context) {
+        return context.getSharedPreferences("org.eskiu.notifications", Context.MODE_PRIVATE);
+    }
+
     public static void check() {
         Activity activity = UiActivity.current();
         if (activity == null) return;
-        String state = allowed(activity) ? "allowed" : Build.VERSION.SDK_INT >= 33 ? "notasked" : "denied";
+        String state = allowed(activity) ? "allowed" : canAsk(activity) ? "notasked" : "denied";
         UiActivity.emit("notifications", "permission " + state);
     }
 
@@ -46,7 +58,10 @@ public final class EskiuNotifications {
         if (activity == null) return;
         if (Build.VERSION.SDK_INT < 33) { check(); return; }
         UiActivity.requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS},
-            granted -> UiActivity.emit("notifications", "permission " + (granted ? "allowed" : "denied")));
+            granted -> {
+                asked(activity).edit().putBoolean("asked", true).apply();
+                UiActivity.emit("notifications", "permission " + (allowed(activity) ? "allowed" : "denied"));
+            });
     }
 
     private static PendingIntent alarm(Context context, String id, String title, String body) {
