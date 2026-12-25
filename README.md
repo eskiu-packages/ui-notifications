@@ -48,7 +48,7 @@ among them.
 In an app made with `ui new`:
 
 ```bash
-eskiuc add notifications --git https://github.com/eskiu-packages/ui-notifications --rev v0.1.7
+eskiuc add notifications --git https://github.com/eskiu-packages/ui-notifications --rev v0.1.8
 ```
 
 Its `ui.toml` brings the UserNotifications framework on iOS and macOS, and on Android the
