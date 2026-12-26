@@ -7,6 +7,8 @@ All notable changes to this package are documented in this file. The format is b
 
 ### Fixed
 
+- Linux: a notification scheduled again under its id shows although the old one is dismissed
+  meanwhile. Windows: more than 64 can wait, and for longer than 49 days.
 - Web: a notification more than 24.8 days away waits for its time; it showed at once.
 - Android: after a denial `use_notification_permission` says denied; it went back to not asked on the next
   start.

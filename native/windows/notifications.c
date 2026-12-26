@@ -7,6 +7,7 @@
 // replaces the one before. There is no permission to ask for; the app is "denied" when the user
 // turned notifications off in the system's settings.
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <windows.h>
 #include <shellapi.h>
@@ -14,17 +15,18 @@
 
 #define WM_TRAY (WM_APP + 0x4e5)
 #define kIconId 1
-#define kMaxScheduled 64
 
 typedef struct {
     char id[128];
     wchar_t title[64];
     wchar_t body[256];
     UINT_PTR timer;   // 0 when the slot is free
+    ULONGLONG due;    // when it shows, in GetTickCount64's time
 } Scheduled;
 
 static HWND owner;
-static Scheduled waiting[kMaxScheduled];
+static Scheduled *waiting;   // grows by 64
+static int slots;
 static UINT_PTR nextTimer = 1;
 static int iconShown;
 static char showing[128];   // the id of the balloon that shows, "" for none
@@ -47,7 +49,7 @@ static void iconData(NOTIFYICONDATAW *data) {
 }
 
 static int anyWaiting(void) {
-    for (int i = 0; i < kMaxScheduled; i++) {
+    for (int i = 0; i < slots; i++) {
         if (waiting[i].timer) return 1;
     }
     return 0;
@@ -87,13 +89,20 @@ static void show(Scheduled *s) {
     if (Shell_NotifyIconW(NIM_MODIFY, &data)) snprintf(showing, sizeof showing, "%s", s->id);
 }
 
+// A timer waits 24 days at most: a longer one goes in steps.
+static void arm(Scheduled *s, UINT_PTR timer) {
+    ULONGLONG now = GetTickCount64(), left = s->due > now ? s->due - now : 0;
+    s->timer = SetTimer(owner, timer, left > 0x7ffffff0u ? 0x7ffffff0u : (UINT)left, NULL);
+}
+
 static LRESULT CALLBACK ownerProc(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
     if (message == WM_TIMER) {
         KillTimer(window, wparam);
-        for (int i = 0; i < kMaxScheduled; i++) {
+        for (int i = 0; i < slots; i++) {
             if (waiting[i].timer == wparam) {
                 waiting[i].timer = 0;
-                show(&waiting[i]);
+                if (GetTickCount64() + 50 < waiting[i].due) arm(&waiting[i], wparam);
+                else show(&waiting[i]);
                 break;
             }
         }
@@ -161,7 +170,7 @@ void notifications_check(void) {
 void notifications_request(void) { notifications_check(); }
 
 static Scheduled *find(const char *id) {
-    for (int i = 0; i < kMaxScheduled; i++) {
+    for (int i = 0; i < slots; i++) {
         if (waiting[i].timer && strcmp(waiting[i].id, id) == 0) return &waiting[i];
     }
     return NULL;
@@ -188,14 +197,22 @@ void notifications_native_schedule(const char *id, const char *title, const char
     if (!ensureOwner()) return;
     notifications_native_cancel(id);
     Scheduled *s = NULL;
-    for (int i = 0; i < kMaxScheduled && !s; i++) {
+    for (int i = 0; i < slots && !s; i++) {
         if (!waiting[i].timer) s = &waiting[i];
     }
-    if (!s) return;
+    if (!s) {
+        Scheduled *more = realloc(waiting, sizeof *waiting * (size_t)(slots + 64));
+        if (!more) return;
+        waiting = more;
+        memset(waiting + slots, 0, sizeof *waiting * 64);
+        s = &waiting[slots];
+        slots += 64;
+    }
     snprintf(s->id, sizeof s->id, "%s", id);
     widen(title, s->title, sizeof s->title / sizeof s->title[0]);
     widen(body, s->body, sizeof s->body / sizeof s->body[0]);
-    s->timer = SetTimer(owner, nextTimer++, (UINT)(seconds < 1 ? 1 : seconds) * 1000, NULL);
+    s->due = GetTickCount64() + (ULONGLONG)(seconds < 1 ? 1 : seconds) * 1000;
+    arm(s, nextTimer++);
     if (nextTimer >= 0x7fff0000) nextTimer = 1;
 }
 

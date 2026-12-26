@@ -17,6 +17,7 @@ typedef struct {
     char *id, *title, *body;
     guint timer;
     guint32 shown;
+    guint32 replaces;   // the one of the same id still on screen, until this one shows
 } Scheduled;
 
 static GDBusConnection *bus;
@@ -37,7 +38,8 @@ static Scheduled *byServerId(guint32 shown) {
     gpointer key, value;
     g_hash_table_iter_init(&it, scheduled);
     while (g_hash_table_iter_next(&it, &key, &value)) {
-        if (((Scheduled *)value)->shown == shown) return value;
+        Scheduled *s = value;
+        if (s->shown == shown || s->replaces == shown) return s;
     }
     return NULL;
 }
@@ -62,7 +64,8 @@ static void onSignal(GDBusConnection *connection, const char *sender, const char
         guint32 reason = 0;
         g_variant_get(parameters, "(uu)", &shown, &reason);
         Scheduled *s = byServerId(shown);
-        if (s) g_hash_table_remove(scheduled, s->id);
+        if (s && s->shown != shown) s->replaces = 0;   // the old one went: the new one still waits
+        else if (s) g_hash_table_remove(scheduled, s->id);
     }
 }
 
@@ -101,7 +104,10 @@ static void shownAs(GObject *source, GAsyncResult *result, gpointer data) {
     char *id = data;
     GVariant *reply = g_dbus_connection_call_finish(G_DBUS_CONNECTION(source), result, NULL);
     Scheduled *s = id ? g_hash_table_lookup(scheduled, id) : NULL;
-    if (reply && s) g_variant_get(reply, "(u)", &s->shown);
+    if (reply && s) {
+        g_variant_get(reply, "(u)", &s->shown);
+        s->replaces = 0;
+    }
     if (reply) g_variant_unref(reply);
     g_free(id);
 }
@@ -119,7 +125,7 @@ static gboolean show(gpointer data) {
     if (app) g_variant_builder_add(&hints, "{sv}", "desktop-entry", g_variant_new_string(app));
     const char *name = g_get_application_name();
     g_dbus_connection_call(bus, kName, kPath, kName, "Notify",
-                           g_variant_new("(susssasa{sv}i)", name ? name : "", s->shown, "", s->title, s->body, &actions, &hints, -1),
+                           g_variant_new("(susssasa{sv}i)", name ? name : "", s->replaces, "", s->title, s->body, &actions, &hints, -1),
                            G_VARIANT_TYPE("(u)"), G_DBUS_CALL_FLAGS_NONE, 5000, NULL, shownAs, g_strdup(s->id));
     return G_SOURCE_REMOVE;
 }
@@ -136,14 +142,14 @@ void notifications_native_schedule(const char *id, const char *title, const char
     guint32 replaces = 0;
     if (s) {
         // The same id replaces it: the server swaps the shown one in place.
-        replaces = s->shown;
+        replaces = s->shown ? s->shown : s->replaces;
         g_hash_table_remove(scheduled, id);
     }
     s = g_new0(Scheduled, 1);
     s->id = g_strdup(id);
     s->title = g_strdup(title);
     s->body = g_strdup(body);
-    s->shown = replaces;
+    s->replaces = replaces;
     g_hash_table_insert(scheduled, s->id, s);
     s->timer = g_timeout_add_seconds((guint)(seconds < 1 ? 1 : seconds), show, s);
 }
@@ -152,7 +158,7 @@ void notifications_native_cancel(const char *id) {
     if (!busConnect()) return;
     Scheduled *s = g_hash_table_lookup(scheduled, id);
     if (!s) return;
-    closeShown(s->shown);
+    closeShown(s->shown ? s->shown : s->replaces);
     g_hash_table_remove(scheduled, id);
 }
 
