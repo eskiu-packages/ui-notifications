@@ -5,6 +5,12 @@ All notable changes to this package are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.1.9] - 2026-12-25
+
+### Changed
+
+- Depends on ui 0.9.0.
+
 ### Fixed
 
 - Linux: a notification scheduled again under its id shows although the old one is dismissed
@@ -13,7 +19,7 @@ All notable changes to this package are documented in this file. The format is b
 - Android: after a denial `use_notification_permission` says denied; it went back to not asked on the next
   start.
 
-## [0.1.8] - 2026-12-24
+## [0.1.8]
 
 ### Changed
 
